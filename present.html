@@ -23,6 +23,20 @@
       font: 500 13px/1 "DM Sans", system-ui, sans-serif; color: rgba(255, 255, 255, 0.55);
       pointer-events: none; user-select: none;
     }
+    /* Export to PDF, top right. Not while presenting fullscreen, and never on paper. */
+    .deck-pdf {
+      position: fixed; top: 12px; right: 14px; z-index: 10;
+      display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px;
+      font: 600 14px/1 "DM Sans", system-ui, sans-serif; color: rgba(241, 244, 255, 0.9);
+      text-decoration: none; white-space: nowrap;
+      background: rgba(11, 19, 48, 0.72); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px;
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      transition: background-color 0.15s, border-color 0.15s;
+    }
+    .deck-pdf:hover { background: rgba(11, 19, 48, 0.92); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
+    .deck-pdf:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .deck-pdf svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    html:fullscreen .deck-pdf { display: none; }
     .notes-panel {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-height: 38vh; overflow: auto;
       box-sizing: border-box; padding: 18px 28px 22px;

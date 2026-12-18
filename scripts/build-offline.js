@@ -10,34 +10,19 @@
 // SHOW_PLACEHOLDER_HIGHLIGHT flag, Ruling R1a) exactly as authored.
 import { build } from 'vite';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nullMissingSrcs, startsWithFlagScript } from './lib/offline-transform.js';
-import { paths } from './lib/print-deck.js';
+import { deckAssets, paths, pdfIsStale } from './lib/print-deck.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // dist/offline/ and deck.html, or under DECK_OUT_DIR (see scripts/lib/print-deck.js).
 const outDir = paths.offlineDir;
 
-/** Asset paths used by code rather than deck.json (kept in sync with src/layouts/common.js). */
-const CODE_ASSETS = ['assets/logo-mark-wordmark-dark.svg'];
-
 function parseArgs(argv) {
   const i = argv.indexOf('--source');
   const eq = argv.find((a) => a.startsWith('--source='));
   return { source: eq ? eq.slice('--source='.length) : i >= 0 ? argv[i + 1] : 'local' };
-}
-
-/** Every image/video/poster `src` string in the deck JSON. */
-function deckSrcs(deck) {
-  const found = [];
-  const walk = (o) => {
-    if (!o || typeof o !== 'object') return;
-    if (typeof o.src === 'string') found.push(o.src);
-    Object.values(o).forEach(walk);
-  };
-  walk(deck);
-  return found;
 }
 
 /**
@@ -118,7 +103,21 @@ async function main() {
   if (deck.lang) html = html.replace(/<html lang="[^"]*">/, `<html lang="${deck.lang}">`);
   if (deck.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${deck.title.replace(/[<&]/g, '')}</title>`);
 
-  const assets = [...new Set([...CODE_ASSETS, ...deckSrcs(deck)])].filter((p) => existsSync(join(root, p)));
+  const assets = deckAssets(deck);
+
+  // Export to PDF button: only with a PDF made from this exact deck (npm run pdf), so the
+  // download always matches the slides. On Vercel a PDF left behind by a deck change fails
+  // the build (the live site and its PDF stay as they were); locally it only warns, because
+  // npm run pdf itself builds first.
+  const pdfName = basename(paths.pdf);
+  const withPdf = existsSync(paths.pdf) && !pdfIsStale();
+  if (withPdf) {
+    html = html.replace('</head>', `  <meta name="deck-pdf" content="${pdfName}">\n</head>`);
+  } else if (existsSync(paths.pdf)) {
+    const msg = `${pdfName} was made from an older deck: run npm run pdf and commit ${pdfName} and ${basename(paths.pdfStamp)}`;
+    if (process.env.VERCEL) throw new Error(msg);
+    console.warn(`${msg} (no Export to PDF button in this build)`);
+  }
 
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(join(outDir, 'assets'), { recursive: true });
@@ -127,12 +126,13 @@ async function main() {
     mkdirSync(dirname(join(outDir, p)), { recursive: true });
     cpSync(join(root, p), join(outDir, p));
   }
+  if (withPdf) cpSync(paths.pdf, join(outDir, pdfName));
   writeFileSync(paths.deckHtml, html);
 
   const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
   const where = (p) => (relative(root, p).startsWith('..') ? p : relative(root, p));
   console.log(`${where(paths.deckHtml)}: ${kb(statSync(paths.deckHtml).size)}`);
-  console.log(`${where(outDir)}/: deck.html + ${assets.length} assets`);
+  console.log(`${where(outDir)}/: deck.html + ${assets.length} assets${withPdf ? ` + ${pdfName}` : ''}`);
   for (const p of assets) console.log(`  ${p}`);
 }
 

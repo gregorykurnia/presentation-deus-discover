@@ -6,7 +6,6 @@ test-results/
 playwright-report/
 .env
 .env.local
-DEUS-Pitch.pdf
 .e2e/
 .data/
 .vercel

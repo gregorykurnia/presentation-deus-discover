@@ -31,6 +31,47 @@ describe('startPresenter', () => {
     p.destroy();
   });
 
+  describe('Export to PDF', () => {
+    const deck = (lang) => ({ id: 'd', lang, slides: [slide('a', false)] });
+    const shipPdf = () => {
+      const meta = document.createElement('meta');
+      meta.name = 'deck-pdf';
+      meta.content = 'DEUS-Pitch.pdf';
+      document.head.append(meta);
+    };
+    afterEach(() => document.head.querySelectorAll('meta[name="deck-pdf"]').forEach((m) => m.remove()));
+
+    it('downloads the PDF the build shipped, from a link kept off paper', () => {
+      shipPdf();
+      const root = document.getElementById('deck-root');
+      const p = startPresenter(deck(), root, { highlight: true, print: false, window });
+      const link = root.querySelector('a.deck-pdf');
+      expect(link.getAttribute('href')).toBe('DEUS-Pitch.pdf');
+      expect(link.getAttribute('download')).toBe('DEUS-Pitch.pdf');
+      expect(link.classList.contains('no-print')).toBe(true);
+      expect(link.textContent).toBe('Export to PDF');
+      p.destroy();
+    });
+
+    it('speaks the deck language', () => {
+      shipPdf();
+      const root = document.getElementById('deck-root');
+      const p = startPresenter(deck('id'), root, { highlight: true, print: false, window });
+      expect(root.querySelector('a.deck-pdf').textContent).toBe('Ekspor ke PDF');
+      p.destroy();
+    });
+
+    it('is left out when the build has no current PDF, and in the print view', () => {
+      const root = document.getElementById('deck-root');
+      startPresenter(deck(), root, { highlight: true, print: false, window }).destroy();
+      expect(root.querySelector('.deck-pdf')).toBeNull();
+      shipPdf();
+      root.replaceChildren();
+      startPresenter(deck(), root, { highlight: true, print: true, window });
+      expect(root.querySelector('.deck-pdf')).toBeNull();
+    });
+  });
+
   describe('touch', () => {
     const touch = (type, x, y, target = window) => {
       const e = new Event(type, { bubbles: true, cancelable: true });

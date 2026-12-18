@@ -15,6 +15,29 @@ function indexFromHash(hash, count) {
   return Math.min(Math.max(n, 1), count) - 1;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Export to PDF: a link that downloads the deck's PDF, when the build shipped one made from
+ * this exact deck (<meta name="deck-pdf">, set by scripts/build-offline.js). Null otherwise.
+ */
+function pdfLink(doc, lang) {
+  const file = doc.querySelector('meta[name="deck-pdf"]')?.getAttribute('content');
+  if (!file) return null;
+  const link = doc.createElement('a');
+  link.className = 'deck-pdf no-print';
+  link.href = file;
+  link.setAttribute('download', file);
+  const icon = doc.createElementNS(SVG_NS, 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('aria-hidden', 'true');
+  const arrow = doc.createElementNS(SVG_NS, 'path');
+  arrow.setAttribute('d', 'M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13.5h10');
+  icon.append(arrow);
+  link.append(icon, lang === 'id' ? 'Ekspor ke PDF' : 'Export to PDF');
+  return link;
+}
+
 function emptyState(doc) {
   const box = doc.createElement('div');
   box.className = 'present-empty';
@@ -58,6 +81,8 @@ export function startPresenter(deckData, rootEl, options = {}) {
   notes.className = 'notes-panel no-print';
   notes.hidden = true;
   rootEl.append(counter, notes);
+  const pdf = pdfLink(doc, deckData.lang);
+  if (pdf) rootEl.append(pdf);
 
   let index = 0;
 

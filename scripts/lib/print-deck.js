@@ -8,6 +8,7 @@
 //   DECK_OUT_DIR   write every output here instead of the repo: deck.html, offline/,
 //                  DEUS-Pitch.pdf, placeholders.md, qa/
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,6 +24,8 @@ export function deckPaths(env = process.env) {
     offlineDir: out ? join(out, 'offline') : join(root, 'dist', 'offline'),
     deckHtml: join(out ?? root, 'deck.html'),
     pdf: join(out ?? root, 'DEUS-Pitch.pdf'),
+    // The deck fingerprint the PDF was made from (see deckFingerprint), written by export-pdf.js.
+    pdfStamp: join(out ?? root, 'DEUS-Pitch.pdf.sha256'),
     placeholders: join(out ?? root, 'placeholders.md'),
     qaDir: join(out ?? root, 'qa'),
   };
@@ -51,8 +54,9 @@ function newestMtime(paths) {
   return newest;
 }
 
+// The stamp too: a PDF made after the last build adds the Export to PDF button (build-offline.js).
 const BUILD_INPUTS = ['src', 'content', 'assets', 'present.html', 'scripts/build-offline.js', 'package.json']
-  .map((p) => join(root, p)).concat(paths.deckFile);
+  .map((p) => join(root, p)).concat(paths.deckFile, paths.pdfStamp);
 
 // With another DECK_FILE, a bundle built earlier may hold a different deck whatever
 // its age: build once per run.
@@ -68,9 +72,63 @@ export function ensureOfflineBuild({ force = false } = {}) {
   return true;
 }
 
-/** True when DEUS-Pitch.pdf is missing or older than the built deck. */
+/** Asset paths used by code rather than the deck JSON (kept in sync with src/layouts/common.js). */
+export const CODE_ASSETS = ['assets/logo-mark-wordmark-dark.svg'];
+
+/** Every image/video/poster `src` string in the deck JSON. */
+export function deckSrcs(deck) {
+  const found = [];
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    if (typeof o.src === 'string') found.push(o.src);
+    Object.values(o).forEach(walk);
+  };
+  walk(deck);
+  return found;
+}
+
+/** The repo files the built deck shows: code assets plus every deck src that is on disk. */
+export function deckAssets(deck) {
+  return [...new Set([...CODE_ASSETS, ...deckSrcs(deck)])].filter((p) => existsSync(join(root, p)));
+}
+
+// What the slides look like on paper. The presenter (src/present/) and the editor are left
+// out: they change nothing on a printed page, so changing them doesn't need a new PDF.
+const PRINT_INPUTS = [
+  'present.html', 'src/render.js', 'src/model.js', 'src/placeholders.js', 'src/layouts',
+  'src/styles/daybreak.css', 'src/styles/layouts.css', 'src/styles/lang-id.css',
+];
+
+/** Files under the given repo-relative paths, sorted. */
+function filesUnder(rel) {
+  const full = join(root, rel);
+  if (!existsSync(full)) return [];
+  if (!statSync(full).isDirectory()) return [rel];
+  return readdirSync(full).sort().flatMap((f) => filesUnder(join(rel, f)));
+}
+
+/**
+ * sha256 of everything that decides how the printed deck looks: the deck JSON, the print
+ * code and styles, and the pictures it shows. Compared with the PDF's stamp, it says whether
+ * DEUS-Pitch.pdf still shows the deck as it is (file contents, so it holds across clones).
+ */
+export function deckFingerprint() {
+  const hash = createHash('sha256');
+  const add = (label, file) => {
+    hash.update(`${label}\0`);
+    hash.update(readFileSync(file));
+    hash.update('\0');
+  };
+  add('deck', paths.deckFile);
+  const files = [...new Set([...PRINT_INPUTS.flatMap(filesUnder), ...deckAssets(loadDeck())])].sort();
+  for (const rel of files) add(rel.split('\\').join('/'), join(root, rel));
+  return hash.digest('hex');
+}
+
+/** True when DEUS-Pitch.pdf is missing or was made from a different deck than the current one. */
 export function pdfIsStale() {
-  return !existsSync(pdfPath) || statSync(pdfPath).mtimeMs < statSync(bundleHtml).mtimeMs;
+  if (!existsSync(pdfPath) || !existsSync(paths.pdfStamp)) return true;
+  return readFileSync(paths.pdfStamp, 'utf8').trim() !== deckFingerprint();
 }
 
 /**

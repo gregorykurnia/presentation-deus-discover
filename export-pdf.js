@@ -6,11 +6,13 @@
 // Loads dist/offline/deck.html?print over file:// (rebuilding it first when it is
 // missing or older than its sources), waits for document.fonts.ready and every
 // image's decode() and the report callout sizing (R5), prints, and checks the page
-// count equals the visible slides.
+// count equals the visible slides. Then stamps the PDF with the deck it shows
+// (DEUS-Pitch.pdf.sha256) and rebuilds, so the site's Export to PDF button serves it.
 import { chromium } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {
-  ensureOfflineBuild, loadDeck, openPrintDeck, pdfPageCount, pdfPath, visibleCount,
+  deckFingerprint, ensureOfflineBuild, loadDeck, openPrintDeck, paths, pdfPageCount, pdfPath, visibleCount,
 } from './scripts/lib/print-deck.js';
 
 function parseSource(argv) {
@@ -22,6 +24,7 @@ function parseSource(argv) {
 /** Writes DEUS-Pitch.pdf; throws when the page count is wrong or the page had errors. */
 export async function exportPdf() {
   ensureOfflineBuild();
+  const fingerprint = deckFingerprint();
   const expected = visibleCount(loadDeck());
   if (!expected) throw new Error('every slide is hidden, so there is nothing to export');
   const browser = await chromium.launch();
@@ -46,6 +49,8 @@ export async function exportPdf() {
   if (pages !== expected) {
     throw new Error(`DEUS-Pitch.pdf has ${pages} pages, expected ${expected} (one per visible slide)`);
   }
+  writeFileSync(paths.pdfStamp, `${fingerprint}\n`);
+  ensureOfflineBuild();
   return { pages };
 }
 
